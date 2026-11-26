@@ -20,8 +20,8 @@ def load_plan(path: Path) -> dict:
         raise ValueError("The plan must be a nonempty JSON array")
     plan = {}
     for entry in entries:
-        if not isinstance(entry, dict) or set(entry) - {"checkout", "version", "notes", "skip_readme"}:
-            raise ValueError("Each release needs checkout and version, with optional notes and skip_readme")
+        if not isinstance(entry, dict) or set(entry) - {"checkout", "version", "notes", "nix_asset", "skip_readme"}:
+            raise ValueError("Each release needs checkout and version, with optional notes, nix_asset and skip_readme")
         if not isinstance(entry.get("checkout"), str) or not isinstance(entry.get("version"), str):
             raise ValueError("checkout and version must be strings")
         root = (path.parent / entry["checkout"]).resolve(strict=True)
@@ -33,8 +33,9 @@ def load_plan(path: Path) -> dict:
             raise ValueError(f"Duplicate application or unsupported release version: {app} {version}")
         if not isinstance(entry.get("skip_readme", False), bool):
             raise ValueError("skip_readme must be a boolean")
-        if "notes" in entry and not isinstance(entry["notes"], str):
-            raise ValueError("notes must be a path")
+        for field in ("notes", "nix_asset"):
+            if field in entry and not isinstance(entry[field], str):
+                raise ValueError(f"{field} must be a path")
         plan[app] = (root, entry)
     if "remya_core" in plan:
         core = plan["remya_core"][0]
@@ -124,6 +125,9 @@ def main() -> int:
                 if not notes.is_file():
                     raise ValueError(f"Expected a release notes file: {notes}")
                 command.extend(["--notes-file", str(notes)])
+            if "nix_asset" in entry:
+                asset = (plan_path.parent / entry["nix_asset"]).resolve(strict=True)
+                command.extend(["--nix-asset", str(asset)])
             if args.aur_maintainer:
                 command.extend(["--aur-maintainer", args.aur_maintainer])
                 names = aur_package_names(app.replace("_", "-"), version)

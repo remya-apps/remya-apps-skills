@@ -1,6 +1,6 @@
 ---
 name: remya-release
-description: Prepare, validate, and publish Linux releases for Remya Core, Settings, Bar, Launcher, and Screen Capture. Use for release candidates, dev version bumps, GitHub releases, or AUR packaging.
+description: Prepare, validate, and publish Linux releases for Remya Core, Settings, Bar, Launcher, and Screen Capture. Use for release candidates, dev version bumps, GitHub releases, AUR packaging, or NixOS releases.
 ---
 
 # Remya application releases
@@ -17,7 +17,7 @@ Run the single-app helpers from inside the application checkout. Use the absolut
 
 ## Batch releases
 
-Use [batch_release.py](scripts/batch_release.py) for multiple apps. Save a JSON plan outside the app worktrees. Paths are relative to the plan, or absolute. `notes` is optional. Set `"skip_readme": true` only for apps whose README phase the user waived.
+Use [batch_release.py](scripts/batch_release.py) for multiple apps. Save a JSON plan outside the app worktrees. Paths are relative to the plan, or absolute. `notes` and `nix_asset` are optional paths. Set `"skip_readme": true` only for apps whose README phase the user waived.
 
 ```json
 [
@@ -44,15 +44,15 @@ Run [prepare_release.py](scripts/prepare_release.py) with `--version <version>` 
 
 Use batch phase `prepare` or the single-app helper. It synchronizes versions, lockfiles and notices, runs source validation, builds the Linux x86_64 archive, verifies its checksum, and runs `makepkg --nodeps` against that archive. It records the resulting package file list in `build/release/<version>/package-files.txt` and stages AUR metadata under `aur/<pkgname>/`. The helper installs from the archive and checks the installed bundle, command, desktop entry and any applicable running service. Inspect affected desktop interactions before presenting the candidate.
 
-The helper checks Flutter's bundled `data/flutter_assets/version.json` against `pubspec.yaml` and checks the version reported by the running Core service. Open the installed Settings, Bar and Screen Capture About pages and confirm that each shows its full release version, including any dev suffix.
+The helper checks Flutter's bundled `data/flutter_assets/version.json` against `pubspec.yaml` and checks the version reported by the running Core service. Open the installed Settings, Bar and Screen Capture About pages and confirm that each shows its full release version, including any dev suffix. Follow [the NixOS release workflow](references/nixos-release.md) for the x86_64 Nix candidates before presenting them for approval.
 
 Present the candidate and validation results, then stop for explicit approval of the installed application. If the user waived the README workflow, present the release notes and request publication approval together with candidate approval.
 
 ## 2. Update README and obtain release approval
 
-After candidate approval, use the minimal correction workflow in `remya-readme` unless the user waived this phase. If the installed README skill predates that workflow, edit the confirmed passages directly. Verify corrections against the installed candidate and repository documentation, and keep the existing presentation.
+After candidate approval, use the minimal correction workflow in `remya-readme` unless the user waived this phase. If the installed README skill predates that workflow, edit the confirmed passages directly. Verify corrections against the installed candidate and repository documentation, and keep the existing presentation. Generate any new or revised README showcase SVGs or PNGs with Flutter. Keep the generator, fixtures and outputs under the app checkout’s `showcase/` directory. Use the actual widgets and verified software state where relevant, with example data for private content.
 
-Use batch phase `refresh-readme` or `prepare_release.py --version <version> --refresh-readme` after reviewing the READMEs. The helper checks candidate integrity, reuses the archive if the text is unchanged, and packages and verifies a new archive if the README changed. If code, installer inputs, or either shared Core package changed, prepare a new candidate and repeat the first approval. Open each application's README with `marktext README.md` from its release worktree. Present the README diffs and release notes for explicit approval to commit and publish.
+Use batch phase `refresh-readme` or `prepare_release.py --version <version> --refresh-readme` after reviewing the READMEs. The helper checks candidate integrity, reuses the archive if the text is unchanged, and packages and verifies a new archive if the README changed. If code, installer inputs, or either shared Core package changed, prepare a new candidate and repeat the first approval. Open each application's README with `marktext README.md` from its release worktree. Restage the Nix flake after any Linux or Core archive checksum changes and verify the final Nix artifact. Present the README diffs and release notes for explicit approval to commit and publish.
 
 ## 3. Publish the approved candidate
 

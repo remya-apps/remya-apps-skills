@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
+from nix_release import pack as pack_nix, stage as stage_nix
 from prepare_release import read_current_versions, render_pkgbuild
 from publish_aur import prepare_packages, publish_packages, verify_core_tag
 from release_checks import (
@@ -36,7 +37,9 @@ def verify_prepared_state(root: Path, version: str) -> tuple[Path, dict]:
         raise RuntimeError("Staged archive or SHA256SUMS changed after preparation")
 
     project = app_id(root).replace("_", "-")
-    if (release_dir / "PKGBUILD").read_text() != render_pkgbuild(f"{project}-bin", version, archive_hash):
+    if (release_dir / "PKGBUILD").read_text() != render_pkgbuild(
+        f"{project}-bin", version, archive_hash, core_version=manifest.get("core_version", "")
+    ):
         raise RuntimeError("Staged PKGBUILD does not match the prepared archive")
     srcinfo = subprocess.check_output(["makepkg", "--printsrcinfo"], cwd=release_dir, text=True)
     if (release_dir / ".SRCINFO").read_text() != srcinfo:
@@ -96,7 +99,7 @@ def verify_assets(root: Path, tag: str, files: list[Path], directory: Path) -> N
 
 
 def publish_github(root: Path, tag: str, archive: Path, create: list[str], directory: Path,
-                   notes_file: Path | None) -> None:
+                   notes_file: Path | None, nix_asset: Path | None = None) -> None:
     release = release_info(root, tag)
     if release is None:
         # gh can leave a draft if the asset upload was interrupted.
@@ -110,6 +113,8 @@ def publish_github(root: Path, tag: str, archive: Path, create: list[str], direc
         raise RuntimeError(f"GitHub Release notes differ from the approved notes for {tag}")
 
     files = [archive, archive.with_name("SHA256SUMS")]
+    if nix_asset:
+        files.append(nix_asset)
     if release["isDraft"]:
         names = {asset["name"] for asset in release["assets"]}
         verify_assets(root, tag, [path for path in files if path.name in names], directory)
@@ -133,6 +138,7 @@ def main() -> int:
         help="Confirm explicit approval of the installed candidate and publication",
     )
     parser.add_argument("--notes-file", type=Path, help="Reviewed GitHub release notes")
+    parser.add_argument("--nix-asset", type=Path, help="Verified Nix flake archive for this release")
     parser.add_argument("--dry-run", action="store_true", help="Check prepared artifacts and print commands")
     parser.add_argument("--skip-readme", action="store_true", help="Use only when the user has waived the README workflow")
     parser.add_argument("--aur-maintainer", help="Also publish the release's AUR packages as this expected maintainer")
@@ -150,6 +156,20 @@ def main() -> int:
         parser.error("AUR overrides must name a package in this release")
     if not args.dry_run and not args.skip_readme and not manifest.get("readme_refreshed"):
         raise RuntimeError("Complete the README review and refresh the approved archive before publishing")
+    nix_asset = args.nix_asset.resolve(strict=True) if args.nix_asset else None
+    core_archive = None
+    if nix_asset:
+        core_candidate = archive.parent if app_id(root) == "remya_core" else (
+            root.parent / "remya-core" / "build/release" / manifest["core_version"]
+        )
+        with tempfile.TemporaryDirectory(prefix="remya-nix-verify-") as temporary:
+            directory = Path(temporary)
+            stage_nix(archive.parent, core_candidate, directory / "flake")
+            expected = pack_nix(directory / "flake", directory)
+            if nix_asset.name != expected.name or sha256_file(nix_asset) != sha256_file(expected):
+                raise RuntimeError("The Nix asset differs from the final Linux and Core candidates")
+        if app_id(root) != "remya_core":
+            core_archive = core_candidate / f'remya_core-{manifest["core_version"]}-linux-x86_64.tar.zst'
     tag = f"v{args.version}"
     tag_ref = f"refs/tags/{tag}"
     head = git(root, "rev-parse", "HEAD")
@@ -180,6 +200,8 @@ def main() -> int:
         "gh", "release", "create", tag, "--repo", github_repo(root), "--verify-tag",
         "--title", tag, str(archive), str(archive.with_name("SHA256SUMS")),
     ]
+    if nix_asset:
+        release.append(str(nix_asset))
     if is_dev_version(args.version):
         release.append("--prerelease")
     notes_file = args.notes_file.resolve(strict=True) if args.notes_file else None
@@ -196,6 +218,13 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="remya-publish-") as temporary:
         directory = Path(temporary)
         packages = []
+        if core_archive:
+            core_root = root.parent / "remya-core"
+            core_tag = f'v{manifest["core_version"]}'
+            core_release = release_info(core_root, core_tag)
+            if not core_release or core_release["isDraft"]:
+                raise RuntimeError(f"Publish Core {core_tag} before this Nix release")
+            verify_assets(core_root, core_tag, [core_archive], directory)
         if args.aur_maintainer:
             if app_id(root) != "remya_core":
                 verify_core_tag(root, manifest["core_version"])
@@ -212,7 +241,7 @@ def main() -> int:
             network(push_tag, root)
             if remote_ref(root, remote, tag_ref) != head:
                 raise RuntimeError(f"Remote tag {tag} does not match {head}")
-        publish_github(root, tag, archive, release, directory, notes_file)
+        publish_github(root, tag, archive, release, directory, notes_file, nix_asset)
         publish_packages(packages, directory / archive.name)
     return 0
 

@@ -303,11 +303,12 @@ def check_binary_package(release_dir: Path, *, ci: bool = False) -> None:
 
 def render_pkgbuild(pkgname: str, version: str, archive_hash: str, *, core_version: str = "") -> str:
     template = (skill_root() / f"resources/{pkgname}.PKGBUILD.in").read_text()
-    if "@CORE_VER@" in template and not VERSION.fullmatch(core_version):
-        raise ValueError("The source package requires a published Core version")
+    if ("@CORE_VER@" in template or "@CORE_PKGVER@" in template) and not VERSION.fullmatch(core_version):
+        raise ValueError("The package requires the matching Core version")
     return (
         template.replace("@UPSTREAM_VER@", version)
         .replace("@CORE_VER@", core_version)
+        .replace("@CORE_PKGVER@", core_version.replace("-", "_"))
         .replace("@PKGVER@", version.replace("-", "_"))
         .replace("@SHA256@", archive_hash)
     )
@@ -396,7 +397,9 @@ def write_release_artifacts(root: Path, version: str, manifest: dict, release_di
     (release_dir / "SHA256SUMS").write_text(f"{archive_hash}  {archive_name}\n")
 
     project = app_id(root).replace("_", "-")
-    (release_dir / "PKGBUILD").write_text(render_pkgbuild(f"{project}-bin", version, archive_hash))
+    (release_dir / "PKGBUILD").write_text(render_pkgbuild(
+        f"{project}-bin", version, archive_hash, core_version=manifest.get("core_version", "")
+    ))
     copy_install_script(project, release_dir)
     srcinfo = run(["makepkg", "--printsrcinfo"], cwd=release_dir, capture=True).stdout
     (release_dir / ".SRCINFO").write_text(srcinfo)

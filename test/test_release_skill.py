@@ -47,6 +47,7 @@ class ReleaseSkillTest(unittest.TestCase):
         version = "0.1.0-dev.20261109.0"
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)
+            core_pkgver = version.replace("-", "_")
             for project in ("remya-core", "remya-settings", "remya-bar", "remya-launcher", "remya-screen-capture"):
                 checkout = self.make_checkout(workspace, project, version)
                 with patch("release_checks.Path.cwd", return_value=checkout):
@@ -61,7 +62,7 @@ class ReleaseSkillTest(unittest.TestCase):
                     self.assertIn(f"pkgname={pkgname}", pkgbuild)
                     self.assertNotIn("@CORE_VER@", pkgbuild)
                     if project != "remya-core":
-                        self.assertRegex(pkgbuild, r"'remya-core(?:>=0\.2\.0)?'")
+                        self.assertIn(f"'remya-core>={core_pkgver}'", pkgbuild)
                         if project != "remya-settings":
                             self.assertNotIn("'remya-settings'", pkgbuild)
                         if not suffix:
@@ -356,7 +357,7 @@ class ReleaseSkillTest(unittest.TestCase):
         new = "pkgbase = remya-bar-bin\n\tpkgver = 0.2.0\n\tpkgrel = 1\n"
         self.assertEqual(publish_aur.package_version(old), "1:0.1.0-1")
         self.assertEqual(publish_aur.package_version(new), "0.2.0-1")
-        self.assertNotIn("\nepoch=", render_pkgbuild("remya-bar-bin", "0.2.0", "a" * 64))
+        self.assertNotIn("\nepoch=", render_pkgbuild("remya-bar-bin", "0.2.0", "a" * 64, core_version="0.2.0"))
 
     def test_readme_multilang_configuration(self):
         self.assertEqual(
