@@ -21,10 +21,8 @@ import publish_aur
 import batch_release
 from prepare_release import read_current_versions, render_pkgbuild, resolve_target_version
 from release_checks import app_id, aur_package_names, is_dev_version, repo_root, sibling_core_sha256, bundle_sha256, release_bundle
-from update_readme import (
-    DEFAULT_MODEL, LOCALIZED_READMES, aur_package_names as readme_aur_names,
-    language_switcher_html, validate_readme_bytes,
-)
+import update_readme
+from update_readme import LOCALIZED_READMES, apply_replacements
 
 
 class ReleaseSkillTest(unittest.TestCase):
@@ -269,9 +267,6 @@ class ReleaseSkillTest(unittest.TestCase):
         self.assertFalse(is_dev_version("0.1.0"))
         self.assertEqual(aur_package_names("remya-bar", "0.1.0"), ("remya-bar", "remya-bar-bin"))
         self.assertEqual(aur_package_names("remya-settings", "0.1.0"), ("remya-settings", "remya-settings-bin"))
-        self.assertEqual(readme_aur_names("remya-bar", "dev"), ("remya-bar-git",))
-        for channel in ("alpha", "beta", "stable"):
-            self.assertEqual(readme_aur_names("remya-bar", channel), ("remya-bar", "remya-bar-bin"))
 
     def test_resolve_target_version_rejects_non_dev_suffixes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -363,29 +358,56 @@ class ReleaseSkillTest(unittest.TestCase):
         self.assertEqual(publish_aur.package_version(new), "0.2.0-1")
         self.assertNotIn("\nepoch=", render_pkgbuild("remya-bar-bin", "0.2.0", "a" * 64))
 
-    def test_readme_model_and_multilang_configuration(self):
-        self.assertEqual(DEFAULT_MODEL, "gemini-4-hydrogen-medium")
+    def test_readme_multilang_configuration(self):
         self.assertEqual(
             [code for code, _ in LOCALIZED_READMES],
             ["zh-CN", "zh-TW", "ru", "de", "es", "ja"],
         )
-        en_switcher = language_switcher_html(active_code=None)
-        self.assertIn("<strong>English</strong>", en_switcher)
-        self.assertIn('<a href="docs/README.zh-CN.md">简体中文</a>', en_switcher)
-        zh_switcher = language_switcher_html(active_code="zh-CN")
-        self.assertIn('<a href="../README.md">English</a>', zh_switcher)
-        self.assertIn("<strong>简体中文</strong>", zh_switcher)
 
-        validate_readme_bytes(
-            b'<p align="center"></p>\n<h1 align="center">App</h1>\n[License](LICENSE)\n',
-            is_localized=False,
-        )
-        validate_readme_bytes(
-            b'<p align="center"></p>\n<h1 align="center">App</h1>\n[License](../LICENSE)\n',
-            is_localized=True,
-        )
-        with self.assertRaises(RuntimeError):
-            validate_readme_bytes(b"# Plain heading\n(LICENSE)\n", is_localized=False)
+    def test_readme_proposes_only_localized_corrections(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "-q", root], check=True)
+            english = root / "README.md"
+            english.write_text("# Application\n\nInstall version 0.1.0.\n")
+            localized = root / "docs/README.de.md"
+            localized.parent.mkdir()
+            original = "# Anwendung\n\nVersion 0.1.0 installieren."
+            localized.write_text(original)
+            subprocess.run(["git", "add", "README.md", "docs"], cwd=root, check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                 "commit", "-qm", "README baseline"],
+                cwd=root, check=True,
+            )
+            with (
+                patch(
+                    "update_readme.subprocess.check_output",
+                    side_effect=lambda args, **_: subprocess.run(
+                        args, cwd=root, text=True, capture_output=True, check=True
+                    ).stdout,
+                ),
+                patch("update_readme.run_agy", return_value='[{"old":"0.1.0","new":"0.2.0"}]') as gemini,
+                patch.object(sys, "argv", ["update_readme.py"]),
+                redirect_stdout(StringIO()) as output,
+            ):
+                self.assertEqual(update_readme.main(), 0)
+                gemini.assert_not_called()
+                english.write_text(english.read_text().replace("0.1.0", "0.2.0"))
+                self.assertEqual(update_readme.main(), 0)
+                gemini.assert_called_once()
+
+            self.assertEqual(localized.read_text(), original)
+            self.assertEqual(list(localized.parent.iterdir()), [localized])
+            subprocess.run(["git", "apply", "-"], cwd=root, input=output.getvalue(), text=True, check=True)
+            self.assertEqual(localized.read_text(), original.replace("0.1.0", "0.2.0"))
+            self.assertEqual(english.read_text(), "# Application\n\nInstall version 0.2.0.\n")
+
+    def test_readme_rejects_ambiguous_and_overlapping_edits(self):
+        with self.assertRaisesRegex(ValueError, "exactly once"):
+            apply_replacements("v1 and v1", '[{"old":"v1","new":"v2"}]')
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            apply_replacements("old file", '[{"old":"old file","new":"new"},{"old":"file","new":"archive"}]')
 
     def test_other_app_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
