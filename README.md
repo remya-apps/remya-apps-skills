@@ -15,7 +15,11 @@ Use `$remya-release` from either application checkout. Keep the same installed r
 ## Skills
 
 - [remya-release](skills/remya-release/SKILL.md) prepares and verifies releases for [Remya Bar](https://github.com/remyhuang03/remya-bar) and [Remya Settings](https://github.com/remyhuang03/remya-settings). It preserves the workstation and README approval steps for GitHub and AUR releases.
-- [remya-readme](skills/remya-readme/SKILL.md) updates and synchronizes multilingual README files (`README.md` and `docs/README.*.md` in 7 languages) using `gemini-4-hydrogen-medium`.
+- [remya-readme](skills/remya-readme/SKILL.md) makes verified corrections to existing Remya READMEs and can propose matching translation edits through `agy`.
+
+## Shared Agent Rules
+
+Shared `AGENTS.md` rule profiles live under [`rules/`](rules/). Run `python rules/sync.py` to update managed blocks across sibling `remya-*` repositories, or `python rules/sync.py --check` to verify there is no drift.
 
 ## CI
 
