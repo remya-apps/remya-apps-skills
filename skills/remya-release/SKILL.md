@@ -13,6 +13,8 @@ Core builds `remyad` and `remya-core-update` with Cargo and compiles `tool/remya
 
 Settings packages contain only the GUI, including its AppImage desktop handler; no daemon, service unit, D-Bus activation, CLI or updater. Bar, Launcher and Screen Capture install their `linux/packaging/<id>.json` registrations under `/usr/share/remya/apps/` and retain their desktop Settings actions. Bar's user unit wants and follows `top.remya.core.service`. Launcher also packages `remya-launcher-clipboard` and `top.remya.launcher.clipboard.service`, preserving its clipboard privacy settings.
 
+Each application keeps its Arch recipes in `packaging/aur/`. The `source`, `bin` and `git` variants (`<variant>.PKGBUILD.in`) include `common.PKGBUILD.in` at `@COMMON@`, and an optional `<project>.install` is staged beside the rendered PKGBUILD. Validation renders every variant and checks its syntax. Keep dependencies and package contents current in the application's own commits.
+
 Run the single-app helpers from inside the application checkout. Use the absolute path to this skill's `scripts` directory. Keep the same skill revision throughout candidate review and publication.
 
 ## Batch releases

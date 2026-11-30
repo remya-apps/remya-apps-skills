@@ -15,7 +15,7 @@ from publish_aur import prepare_packages, publish_packages, verify_core_tag
 from release_checks import (
     VERSION, app_id, aur_package_names, bundle_sha256, git, github_repo, is_dev_version,
     installed_bundle, network, release_bundle, remote_ref, repo_root, sha256_file, sibling_core_sha256,
-    skill_root, skill_sha256, source_sha256,
+    skill_sha256, source_sha256,
 )
 
 
@@ -38,7 +38,7 @@ def verify_prepared_state(root: Path, version: str) -> tuple[Path, dict]:
 
     project = app_id(root).replace("_", "-")
     if (release_dir / "PKGBUILD").read_text() != render_pkgbuild(
-        f"{project}-bin", version, archive_hash, core_version=manifest.get("core_version", "")
+        root, f"{project}-bin", version, archive_hash, core_version=manifest.get("core_version", "")
     ):
         raise RuntimeError("Staged PKGBUILD does not match the prepared archive")
     srcinfo = subprocess.check_output(["makepkg", "--printsrcinfo"], cwd=release_dir, text=True)
@@ -48,18 +48,18 @@ def verify_prepared_state(root: Path, version: str) -> tuple[Path, dict]:
     for aur_pkg in aur_package_names(project, version):
         aur_dir = release_dir / "aur" / aur_pkg
         expected = render_pkgbuild(
-            aur_pkg, version, archive_hash, core_version=manifest.get("core_version", "")
+            root, aur_pkg, version, archive_hash, core_version=manifest.get("core_version", "")
         )
         if (aur_dir / "PKGBUILD").read_text() != expected:
             raise RuntimeError(f"Staged AUR PKGBUILD for {aur_pkg} does not match the prepared release")
-        script = skill_root() / f"resources/{project}.install"
+        script = root / f"packaging/aur/{project}.install"
         expected_files = {"PKGBUILD", ".SRCINFO"}
         if script.is_file():
             expected_files.add(script.name)
         if {path.name for path in aur_dir.iterdir()} != expected_files:
             raise RuntimeError(f"Unexpected files in the staged AUR recipe for {aur_pkg}")
         if script.is_file() and (aur_dir / script.name).read_bytes() != script.read_bytes():
-            raise RuntimeError(f"Staged {script.name} for {aur_pkg} does not match the release skill")
+            raise RuntimeError(f"Staged {script.name} for {aur_pkg} does not match the checkout")
         aur_srcinfo = subprocess.check_output(["makepkg", "--printsrcinfo"], cwd=aur_dir, text=True)
         if (aur_dir / ".SRCINFO").read_text() != aur_srcinfo:
             raise RuntimeError(f"Staged AUR .SRCINFO for {aur_pkg} does not match PKGBUILD")

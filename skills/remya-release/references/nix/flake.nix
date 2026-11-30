@@ -26,7 +26,7 @@
         environment.pathsToLink = [ "/share/remya/apps" ];
         services.dbus.packages = [ core ];
         systemd.packages = [ core app ];
-        fonts.packages = nixpkgs.lib.optional (release.app.project != "remya-core") pkgs.inter;
+        fonts.packages = nixpkgs.lib.mkDefault (nixpkgs.lib.optional (release.app.project != "remya-core") pkgs.inter);
         systemd.user.services = nixpkgs.lib.genAttrs (
           [ "top.remya.core" ] ++ ({
             remya-bar = [ "top.remya.bar" ];

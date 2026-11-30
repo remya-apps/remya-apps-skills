@@ -5,11 +5,11 @@ on:
       settings_sha:
         description: Full Settings commit SHA
         required: true
-        default: cc30cccc8aaaf82dfc1fe8ff3644dde86d5fc1ff
+        default: 0231ba54d92e58d25f45bfa5ac518cf94d9af5f0
       bar_sha:
         description: Full Bar commit SHA
         required: true
-        default: acc82c056cf2f4239b6293ec6e024968f9545802
+        default: d1392bc663e741c15e08d0e6b02ae9c080dae46f
 permissions:
   contents: read
 jobs:
@@ -36,7 +36,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git curl cmake ninja clang rustup python \
             gtk3 gtk-layer-shell glib2-devel wayland libxkbcommon libxcursor \
-            fontconfig inter-font libpipewire libpulse gstreamer gst-plugins-base-libs sqlite zstd unzip xz
+            fontconfig libpipewire libpulse gstreamer gst-plugins-base-libs sqlite zstd unzip xz
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false

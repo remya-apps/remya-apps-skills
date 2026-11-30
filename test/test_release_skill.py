@@ -1,6 +1,5 @@
 from pathlib import Path
 import json
-import os
 import shutil
 from contextlib import redirect_stdout
 from io import StringIO
@@ -41,7 +40,35 @@ class ReleaseSkillTest(unittest.TestCase):
         else:
             (checkout / "pubspec.yaml").write_text(f"name: {project.replace('-', '_')}\nversion: {version}\n")
         (checkout / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{version}"\n')
+        self.write_recipes(checkout)
         return checkout
+
+    def write_recipes(self, checkout):
+        project = checkout.name
+        name = project.replace("-", "_")
+        core = project == "remya-core"
+        recipes = checkout / "packaging/aur"
+        recipes.mkdir(parents=True)
+        (recipes / "common.PKGBUILD.in").write_text(
+            f"_app_id={name}\n_upstream_ver=@UPSTREAM_VER@\npkgver=@PKGVER@\npkgrel=1\narch=('x86_64')\n"
+            f'url="https://example.org/{project}"\noptions=(\'!strip\')\n'
+            + (f"install={project}.install\n" if core else "depends=('remya-core>=@CORE_PKGVER@')\n")
+            + 'package() {\n  cd "${srcdir}/${_srcdir}"\n'
+            '  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"\n}\n')
+        if core:
+            (recipes / f"{project}.install").write_text("post_install() {\n  true\n}\n")
+        for variant, pkgname, source, checksum, srcdir in (
+            ("source", project, "source.tar.gz::${url}/v${_upstream_ver}.tar.gz", "SKIP", f"{project}-${{_upstream_ver}}"),
+            ("bin", f"{project}-bin", "${_app_id}-${_upstream_ver}-linux-x86_64.tar.zst", "@SHA256@",
+             "${_app_id}-${_upstream_ver}-linux-x86_64"),
+            ("git", f"{project}-git", "git+${url}.git", "SKIP", project),
+        ):
+            if project == "remya-screen-capture" and variant == "git":
+                continue
+            (recipes / f"{variant}.PKGBUILD.in").write_text(
+                f"pkgname={pkgname}\n@COMMON@\n"
+                + ("" if core or variant == "bin" else "_core_ver=@CORE_VER@\n")
+                + f'source=("{source}")\nsha256sums=(\'{checksum}\')\n_srcdir="{srcdir}"\n')
 
     def test_projects_resolve_from_checkout_instead_of_skill_location(self):
         version = "0.1.0-dev.20261109.0"
@@ -54,23 +81,33 @@ class ReleaseSkillTest(unittest.TestCase):
                     self.assertEqual(repo_root(), checkout)
                 self.assertEqual(app_id(checkout), project.replace("-", "_"))
                 self.assertEqual(read_current_versions(checkout), (version,) * (3 if project == "remya-core" else 2))
+                prepare_release.check_recipes(checkout)
                 for suffix in ("", "-bin", "-git"):
                     if project == "remya-screen-capture" and suffix == "-git":
                         continue
                     pkgname = project + suffix
-                    pkgbuild = render_pkgbuild(pkgname, version, "a" * 64, core_version=version)
-                    self.assertIn(f"pkgname={pkgname}", pkgbuild)
-                    self.assertNotIn("@CORE_VER@", pkgbuild)
+                    pkgbuild = render_pkgbuild(checkout, pkgname, version, "a" * 64, core_version=version)
+                    self.assertIn(f"pkgname={pkgname}\n_app_id={project.replace('-', '_')}\n", pkgbuild)
+                    self.assertIn(f"_upstream_ver={version}\npkgver={core_pkgver}\n", pkgbuild)
+                    self.assertEqual(suffix == "-bin", "a" * 64 in pkgbuild)
                     if project != "remya-core":
                         self.assertIn(f"'remya-core>={core_pkgver}'", pkgbuild)
-                        if project != "remya-settings":
-                            self.assertNotIn("'remya-settings'", pkgbuild)
-                        if not suffix:
+                        if suffix != "-bin":
                             self.assertIn(f"_core_ver={version}", pkgbuild)
-                            self.assertIn("remya-core/archive/refs/tags/v", pkgbuild)
-                            with self.assertRaises(ValueError):
-                                render_pkgbuild(pkgname, version, "a" * 64)
-                    subprocess.run(["bash", "-n"], input=pkgbuild, text=True, check=True)
+                        with self.assertRaises(ValueError):
+                            render_pkgbuild(checkout, pkgname, version, "a" * 64)
+
+    def test_recipe_check_rejects_leftover_placeholders_and_bad_syntax(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_checkout(Path(temporary), "remya-bar")
+            common = root / "packaging/aur/common.PKGBUILD.in"
+            valid = common.read_text()
+            common.write_text(valid + "# @COMMON@\n")
+            with self.assertRaisesRegex(RuntimeError, "Unrendered placeholder"):
+                prepare_release.check_recipes(root)
+            common.write_text(valid + "broken() {\n")
+            with self.assertRaises(subprocess.CalledProcessError):
+                prepare_release.check_recipes(root)
 
     def test_core_hash_covers_both_packages_for_every_dependent(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -133,28 +170,17 @@ class ReleaseSkillTest(unittest.TestCase):
             (bundle / "data/flutter_assets/version.json").write_text(
                 json.dumps({"version": read_current_versions(root)[0]}))
             if project == "remya-settings":
-                files += ["linux/packaging/top.remya.settings.appimage.desktop",
-                          "build/linux/x64/release/bundle/data/flutter_assets/packages/remya_ui/assets/licenses/croppy-kiwi.txt"]
+                files += ["linux/packaging/top.remya.settings.appimage.desktop"]
             else:
                 files += [f"linux/packaging/{project}.json"]
-            if project == "remya-bar":
-                files += ["build/linux/x64/release/bundle/share/licenses/virtual-keyboard-unstable-v1.xml"]
             if project == "remya-launcher":
-                files += [f"build/linux/x64/release/bundle/remya-launcher-{sidecar}"
-                          for sidecar in ("clipboard", "calculator", "apps", "web", "files")]
-                files += ["build/linux/x64/release/bundle/data/licenses/rust-notices.txt"]
+                files += ["build/linux/x64/release/bundle/remya-launcher-clipboard"]
             if project == "remya-screen-capture":
                 files += ["assets/licenses/material-symbols.txt", "lib/src/rust/capture/THIRD_PARTY_NOTICES.txt"]
         for relative in files:
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("fixture\n")
-        if project == "remya-core":
-            (root / "packaging/top.remya.Core1.service").write_text(
-                "[D-BUS Service]\nName=top.remya.Core1\nExec=@REMYAD@\nSystemdService=top.remya.core.service\n")
-        elif project != "remya-settings":
-            (root / f"linux/packaging/top.remya.{name.removeprefix('remya_')}.desktop").write_text(
-                f"[Desktop Entry]\nExec={name}\nActions=settings;\n\n[Desktop Action settings]\nName=Settings\nExec={name} --settings\n")
 
     def test_stale_about_version_blocks_packaging(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -196,7 +222,6 @@ class ReleaseSkillTest(unittest.TestCase):
                         shutil.copytree(release_bundle(root), installed)
                     with patch.object(publish_release, "installed_bundle", return_value=installed):
                         publish_release.verify_prepared_state(root, version)
-                    self.assertIn("usr/", (release / "package-files.txt").read_text())
                     if project == "remya-core":
                         # Exercise both reusing the archive and replacing a populated AUR staging tree.
                         with patch.object(prepare_release, "installed_bundle", return_value=installed):
@@ -208,50 +233,11 @@ class ReleaseSkillTest(unittest.TestCase):
                             prepare_release.refresh_readme(root, version)
                             self.assertNotEqual(prepare_release.sha256_file(archive), old_hash)
                             self.assertTrue(json.loads((release / "manifest.json").read_text())["readme_refreshed"])
-                    extracted = workspace / "extracted" / project
-                    extracted.mkdir(parents=True)
-                    subprocess.run(["tar", "--zstd", "-xf", str(release / f"{name}-{version}-linux-x86_64.tar.zst"), "-C", str(extracted)], check=True)
-                    archive_root = extracted / f"{name}-{version}-linux-x86_64"
-                    self.assertFalse((archive_root / "target/release/unrelated-build-file").exists())
-                    for suffix in ("", "-bin", "-git"):
-                        if project == "remya-screen-capture" and suffix == "-git":
-                            continue
-                        pkgname = project + suffix
-                        recipe = workspace / "PKGBUILD"
-                        recipe.write_text(render_pkgbuild(pkgname, version, "a" * 64, core_version=version))
-                        src = workspace / f"sources-{pkgname}"
-                        src.mkdir()
-                        source_root = src / (f"{name}-{version}-linux-x86_64" if suffix == "-bin" else project + (f"-{version}" if not suffix else ""))
-                        shutil.copytree(archive_root, source_root)
-                        if project != "remya-core" and not suffix:
-                            (src / f"remya-core-{version}").mkdir()
-                        destination = workspace / f"package-{pkgname}"
-                        destination.mkdir()
-                        environment = dict(os.environ, srcdir=str(src), pkgdir=str(destination), RECIPE=str(recipe))
-                        subprocess.run(["bash", "-ec", 'source "$RECIPE"; if declare -F prepare >/dev/null; then prepare; fi; package'], env=environment, check=True)
-                        if project == "remya-core":
-                            self.assertEqual((destination / "usr/bin/remya").readlink(), Path("/usr/lib/remya-core/remya"))
-                            self.assertIn("Exec=/usr/lib/remya-core/remyad", (destination / "usr/share/dbus-1/services/top.remya.Core1.service").read_text())
-                            self.assertTrue((destination / "usr/lib/systemd/user/top.remya.core.service").is_file())
-                            self.assertTrue((destination / "usr/share/polkit-1/rules.d/50-top.remya.core.update.rules").is_file())
-                            self.assertTrue((release / "remya-core.install").is_file())
-                        elif project == "remya-settings":
-                            self.assertFalse((destination / "usr/lib/systemd").exists())
-                            self.assertFalse((destination / "usr/share/dbus-1").exists())
-                            self.assertFalse((destination / "usr/lib/remya_settings/libexec").exists())
-                        else:
-                            self.assertTrue((destination / f"usr/share/remya/apps/{project}.json").is_file())
-                            self.assertIn(f"Exec={name} --settings", (destination / f"usr/share/applications/top.remya.{name.removeprefix('remya_')}.desktop").read_text())
-                            if project in {"remya-bar", "remya-launcher"}:
-                                unit = "top.remya.bar.service" if project == "remya-bar" else "top.remya.launcher.clipboard.service"
-                                text = (destination / "usr/lib/systemd/user" / unit).read_text()
-                                self.assertIn("Wants=top.remya.core.service", text)
-                                self.assertIn("After=top.remya.core.service", text)
-                                if project == "remya-launcher":
-                                    self.assertIn("UMask=0077\nLimitCORE=0", text)
-                                    for sidecar in ("clipboard", "calculator", "apps", "web", "files"):
-                                        self.assertTrue((destination / f"usr/lib/remya_launcher/remya-launcher-{sidecar}").is_file())
-                                    self.assertTrue((destination / "usr/lib/systemd/user/top.remya.launcher.apps.service").is_file())
+                    self.assertEqual((release / "remya-core.install").is_file(), project == "remya-core")
+                    self.assertIn(f"usr/share/licenses/{project}-bin/LICENSE", (release / "package-files.txt").read_text())
+                    listing = subprocess.check_output(
+                        ["tar", "--zstd", "-tf", str(release / f"{name}-{version}-linux-x86_64.tar.zst")], text=True)
+                    self.assertNotIn("unrelated-build-file", listing)
                     if project != "remya-core":
                         changed = core / "packages/remya_ui/changed.dart"
                         changed.write_text(project)
@@ -357,7 +343,6 @@ class ReleaseSkillTest(unittest.TestCase):
         new = "pkgbase = remya-bar-bin\n\tpkgver = 0.2.0\n\tpkgrel = 1\n"
         self.assertEqual(publish_aur.package_version(old), "1:0.1.0-1")
         self.assertEqual(publish_aur.package_version(new), "0.2.0-1")
-        self.assertNotIn("\nepoch=", render_pkgbuild("remya-bar-bin", "0.2.0", "a" * 64, core_version="0.2.0"))
 
     def test_readme_multilang_configuration(self):
         self.assertEqual(

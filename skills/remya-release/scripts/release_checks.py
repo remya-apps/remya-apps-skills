@@ -77,7 +77,7 @@ def skill_root() -> Path:
 
 def skill_sha256() -> str:
     root = skill_root()
-    files = [root / "SKILL.md", *root.glob("scripts/*.py"), *root.glob("resources/*")]
+    files = [root / "SKILL.md", *root.glob("scripts/*.py")]
     files.extend(path for path in (root / "references").rglob("*")
                  if path.is_file() and "__pycache__" not in path.parts)
     return files_sha256(root, [path.relative_to(root) for path in files])

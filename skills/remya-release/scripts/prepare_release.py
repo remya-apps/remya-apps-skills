@@ -28,7 +28,7 @@ import tomllib
 sys.dont_write_bytecode = True
 from release_checks import (
     VERSION, app_id, aur_package_names, bundle_sha256, git, installed_bundle,
-    is_dev_version, release_bundle, remote_ref, repo_root, sha256_file, sibling_core_sha256, skill_root,
+    is_dev_version, release_bundle, remote_ref, repo_root, sha256_file, sibling_core_sha256,
     skill_sha256, source_sha256,
 )
 
@@ -173,6 +173,7 @@ def fetch_dart_dependencies(root: Path, *, locked: bool = False) -> None:
 
 
 def run_validation(root: Path, *, skip_desktop_smoke: bool) -> None:
+    check_recipes(root)
     core = app_id(root) == "remya_core"
     if core:
         run(["fvm", "dart", "format", "--output=none", "--set-exit-if-changed", "packages", "tool"], cwd=root)
@@ -301,8 +302,11 @@ def check_binary_package(release_dir: Path, *, ci: bool = False) -> None:
             shutil.copy2(packages[0], release_dir / packages[0].name)
 
 
-def render_pkgbuild(pkgname: str, version: str, archive_hash: str, *, core_version: str = "") -> str:
-    template = (skill_root() / f"resources/{pkgname}.PKGBUILD.in").read_text()
+def render_pkgbuild(root: Path, pkgname: str, version: str, archive_hash: str, *, core_version: str = "") -> str:
+    recipes = root / "packaging/aur"
+    variant = pkgname.removeprefix(app_id(root).replace("_", "-")).removeprefix("-") or "source"
+    template = (recipes / f"{variant}.PKGBUILD.in").read_text()
+    template = template.replace("@COMMON@", (recipes / "common.PKGBUILD.in").read_text())
     if ("@CORE_VER@" in template or "@CORE_PKGVER@" in template) and not VERSION.fullmatch(core_version):
         raise ValueError("The package requires the matching Core version")
     return (
@@ -314,9 +318,23 @@ def render_pkgbuild(pkgname: str, version: str, archive_hash: str, *, core_versi
     )
 
 
-def copy_install_script(project: str, directory: Path) -> None:
+def check_recipes(root: Path) -> None:
+    project = app_id(root).replace("_", "-")
+    version = read_current_versions(root)[0]
+    for path in sorted((root / "packaging/aur").glob("*.PKGBUILD.in")):
+        variant = path.name.removesuffix(".PKGBUILD.in")
+        if variant == "common":
+            continue
+        pkgname = project if variant == "source" else f"{project}-{variant}"
+        pkgbuild = render_pkgbuild(root, pkgname, version, "0" * 64, core_version=version)
+        if re.search(r"@(?:UPSTREAM_VER|PKGVER|CORE_VER|CORE_PKGVER|SHA256|COMMON)@", pkgbuild):
+            raise RuntimeError(f"Unrendered placeholder in {path}")
+        subprocess.run(["bash", "-n"], input=pkgbuild, text=True, check=True)
+
+
+def copy_install_script(root: Path, directory: Path) -> None:
     """Places the project's pacman install script next to its PKGBUILD, if it has one."""
-    script = skill_root() / f"resources/{project}.install"
+    script = root / f"packaging/aur/{app_id(root).replace('_', '-')}.install"
     if script.is_file():
         shutil.copyfile(script, directory / script.name)
 
@@ -398,9 +416,9 @@ def write_release_artifacts(root: Path, version: str, manifest: dict, release_di
 
     project = app_id(root).replace("_", "-")
     (release_dir / "PKGBUILD").write_text(render_pkgbuild(
-        f"{project}-bin", version, archive_hash, core_version=manifest.get("core_version", "")
+        root, f"{project}-bin", version, archive_hash, core_version=manifest.get("core_version", "")
     ))
-    copy_install_script(project, release_dir)
+    copy_install_script(root, release_dir)
     srcinfo = run(["makepkg", "--printsrcinfo"], cwd=release_dir, capture=True).stdout
     (release_dir / ".SRCINFO").write_text(srcinfo)
 
@@ -409,9 +427,9 @@ def write_release_artifacts(root: Path, version: str, manifest: dict, release_di
         aur_dir = release_dir / "aur" / aur_pkg
         aur_dir.mkdir(parents=True, exist_ok=True)
         (aur_dir / "PKGBUILD").write_text(render_pkgbuild(
-            aur_pkg, version, archive_hash, core_version=manifest.get("core_version", "")
+            root, aur_pkg, version, archive_hash, core_version=manifest.get("core_version", "")
         ))
-        copy_install_script(project, aur_dir)
+        copy_install_script(root, aur_dir)
         aur_srcinfo = run(["makepkg", "--printsrcinfo"], cwd=aur_dir, capture=True).stdout
         (aur_dir / ".SRCINFO").write_text(aur_srcinfo)
 
