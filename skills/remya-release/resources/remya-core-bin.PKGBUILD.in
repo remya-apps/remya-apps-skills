@@ -12,6 +12,7 @@ depends=(
   'networkmanager'
   'bluez'
   'libpulse'
+  'ddcutil'
   'pipewire'
   'gstreamer'
   'gst-plugins-base-libs'

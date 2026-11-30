@@ -21,6 +21,7 @@
   wayland,
   fontconfig,
   libcanberra,
+  ddcutil,
   libglvnd,
   zlib,
   gst_all_1,
@@ -121,7 +122,7 @@ stdenv.mkDerivation {
 
   postFixup = if isCore then ''
     makeWrapper "$out/libexec/remya/remyad" "$out/bin/remyad" \
-      --prefix PATH : "${lib.makeBinPath [ fontconfig glib libsecret xdg-utils ]}"
+      --prefix PATH : "${lib.makeBinPath [ ddcutil fontconfig glib libsecret xdg-utils ]}"
     makeWrapper "$out/libexec/remya/dartaotruntime" "$out/bin/remya" \
       --add-flags "$out/libexec/remya/remya.aot"
   '' else ''
