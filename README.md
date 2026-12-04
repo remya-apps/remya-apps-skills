@@ -15,7 +15,7 @@ Use `$remya-release` from either application checkout. Keep the same installed r
 ## Skills
 
 - [remya-release](skills/remya-release/SKILL.md) prepares and verifies releases for [Remya Bar](https://github.com/remyhuang03/remya-bar) and [Remya Settings](https://github.com/remyhuang03/remya-settings). The PKGBUILD templates live in each application repository under `packaging/aur/`. The skill preserves the workstation and README approval steps for GitHub and AUR releases.
-- [remya-readme](skills/remya-readme/SKILL.md) makes verified corrections to existing Remya READMEs and can propose matching translation edits through `agy`.
+- [remya-readme](skills/remya-readme/SKILL.md) keeps Remya READMEs consistent: a shared README template, Features sections built from program-generated, theme-adaptive showcase images, verified corrections, and release-time translations of the English README (the source of truth) through `agy`.
 
 ## Shared Agent Rules
 

@@ -24,3 +24,4 @@ jobs:
           diff -r "$GITHUB_WORKSPACE/skills/remya-readme" .agents/skills/remya-readme
           python3 .agents/skills/remya-release/scripts/prepare_release.py --help
           python3 .agents/skills/remya-readme/scripts/update_readme.py --help
+          python3 .agents/skills/remya-readme/scripts/showcase_check.py --help
