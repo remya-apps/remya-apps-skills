@@ -55,7 +55,7 @@ stdenv.mkDerivation {
   inherit version;
   src = fetchurl {
     name = archive;
-    url = "https://github.com/remyhuang03/${project}/releases/download/v${version}/${archive}";
+    url = "https://github.com/remya-apps/${project}/releases/download/v${version}/${archive}";
     inherit sha256;
   };
 

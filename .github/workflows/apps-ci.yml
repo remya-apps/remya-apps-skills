@@ -42,13 +42,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          repository: remyhuang03/remya-settings
+          repository: remya-apps/remya-settings
           ref: ${{ inputs.settings_sha }}
           path: apps/remya-settings
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          repository: remyhuang03/remya-bar
+          repository: remya-apps/remya-bar
           ref: ${{ inputs.bar_sha }}
           path: apps/remya-bar
           persist-credentials: false

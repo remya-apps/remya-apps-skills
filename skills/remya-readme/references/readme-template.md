@@ -59,14 +59,14 @@ yay -S {{aur-package}}
 Add the release flake to your NixOS flake inputs.
 
 ```nix
-inputs.{{aur-package}}.url = "tarball+https://github.com/remyhuang03/{{repository}}/releases/download/v{{version}}/{{aur-package}}-{{version}}-nix-x86_64.tar.gz";
+inputs.{{aur-package}}.url = "tarball+https://github.com/remya-apps/{{repository}}/releases/download/v{{version}}/{{aur-package}}-{{version}}-nix-x86_64.tar.gz";
 ```
 
 Add `inputs.{{aur-package}}.nixosModules.default` to your system’s `modules` list and rebuild.
 
 ### 1c. Manual Arch Linux installation from the release archive (x86_64)
 
-Install Remya Core first. Download the Linux x86_64 release archive and `SHA256SUMS` from [Releases](https://github.com/remyhuang03/{{repository}}/releases). Verify the archive and run the bundled `tool/install.py`.
+Install Remya Core first. Download the Linux x86_64 release archive and `SHA256SUMS` from [Releases](https://github.com/remya-apps/{{repository}}/releases). Verify the archive and run the bundled `tool/install.py`.
 
 ```bash
 # Verify file checksum

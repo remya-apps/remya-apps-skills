@@ -42,6 +42,6 @@ Set the plan’s `nix_asset` to the resulting `<project>-<version>-nix-x86_64.ta
 After publication, verify the asset URL can be used as a flake input with a clean cache and that building the app can fetch both archives from GitHub. Import `nixosModules.default` on NixOS. For CLI-only use, build the package directly and connect to a compatible Core session if required.
 
 ```nix
-inputs.remya.url = "tarball+https://github.com/remyhuang03/<project>/releases/download/v<version>/<project>-<version>-nix-x86_64.tar.gz";
+inputs.remya.url = "tarball+https://github.com/remya-apps/<project>/releases/download/v<version>/<project>-<version>-nix-x86_64.tar.gz";
 # Add remya.nixosModules.default to the NixOS modules and rebuild.
 ```

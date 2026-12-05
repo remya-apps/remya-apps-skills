@@ -84,7 +84,7 @@ def skill_sha256() -> str:
 
 
 def github_repo(root: Path) -> str:
-    return "remyhuang03/" + app_id(root).replace("_", "-")
+    return "remya-apps/" + app_id(root).replace("_", "-")
 
 
 def sibling_core_sha256(root: Path) -> str:

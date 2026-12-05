@@ -30,7 +30,7 @@ def package_version(srcinfo: str) -> str:
 def verify_core_tag(root: Path, core_version: str) -> None:
     core = root.parent / "remya-core"
     ref = f"refs/tags/v{core_version}"
-    commit = remote_ref(core, "https://github.com/remyhuang03/remya-core.git", ref)
+    commit = remote_ref(core, "https://github.com/remya-apps/remya-core.git", ref)
     if not commit:
         raise RuntimeError(f"Publish the sibling Core tag {ref} first")
     if git(core, "status", "--porcelain"):
