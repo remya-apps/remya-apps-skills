@@ -66,6 +66,10 @@ With `--aur-maintainer`, the script checks AUR ownership, the published Core tag
 
 If publication interrupts, rerun `publish` with the same plan and approvals. Matching remote tags, GitHub releases and AUR packages are reused. Conflicting remote content stops the run. When replacing a package published under the wrong suffix, publish and verify the destination first. If the user authorized retiring the old listing, file an AUR merge request into the destination and verify its status.
 
+## Website documentation
+
+When updating `remya-apps-site` for a release, update and commit only the English documentation (`docs/apps.json`, `docs/manifest.json`, and `docs/content/`). Leave `docs/i18n/` unchanged during the release—other languages are translated, maintained, and committed separately, and the site automatically displays an outdated-translation notice on pages whose English source has changed.
+
 ## CI validation
 
 After pushing the approved commits, use batch phase `ci` to wait for each app's Linux workflow on the exact commit in its release worktree. The phase reports the run URL and fails on an unsuccessful run.
