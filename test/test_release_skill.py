@@ -31,7 +31,7 @@ class ReleaseSkillTest(unittest.TestCase):
         (checkout / ".gitignore").write_text("build/\ntarget/\n")
         subprocess.run(["git", "init", "-q", checkout], check=True)
         if project == "remya-core":
-            for relative in ("packages/remya_client", "packages/remya_ui"):
+            for relative in ("packages/remya_client", "packages/remya_ui", "packages/remya_file_icons"):
                 package = checkout / relative
                 package.mkdir(parents=True)
                 (package / "pubspec.yaml").write_text(f"name: {package.name}\nversion: {version}\n")
@@ -63,8 +63,6 @@ class ReleaseSkillTest(unittest.TestCase):
              "${_app_id}-${_upstream_ver}-linux-x86_64"),
             ("git", f"{project}-git", "git+${url}.git", "SKIP", project),
         ):
-            if project == "remya-screen-capture" and variant == "git":
-                continue
             (recipes / f"{variant}.PKGBUILD.in").write_text(
                 f"pkgname={pkgname}\n@COMMON@\n"
                 + ("" if core or variant == "bin" else "_core_ver=@CORE_VER@\n")
@@ -80,11 +78,9 @@ class ReleaseSkillTest(unittest.TestCase):
                 with patch("release_checks.Path.cwd", return_value=checkout):
                     self.assertEqual(repo_root(), checkout)
                 self.assertEqual(app_id(checkout), project.replace("-", "_"))
-                self.assertEqual(read_current_versions(checkout), (version,) * (3 if project == "remya-core" else 2))
+                self.assertEqual(read_current_versions(checkout), (version,) * (4 if project == "remya-core" else 2))
                 prepare_release.check_recipes(checkout)
                 for suffix in ("", "-bin", "-git"):
-                    if project == "remya-screen-capture" and suffix == "-git":
-                        continue
                     pkgname = project + suffix
                     pkgbuild = render_pkgbuild(checkout, pkgname, version, "a" * 64, core_version=version)
                     self.assertIn(f"pkgname={pkgname}\n_app_id={project.replace('-', '_')}\n", pkgbuild)
@@ -116,7 +112,7 @@ class ReleaseSkillTest(unittest.TestCase):
             for project in ("remya-settings", "remya-bar", "remya-launcher", "remya-screen-capture"):
                 checkout = self.make_checkout(workspace, project)
                 previous = sibling_core_sha256(checkout)
-                for package in ("remya_client", "remya_ui"):
+                for package in ("remya_client", "remya_ui", "remya_file_icons"):
                     source = core / f"packages/{package}/source.dart"
                     source.write_text(project)
                     current = sibling_core_sha256(checkout)
@@ -241,7 +237,7 @@ class ReleaseSkillTest(unittest.TestCase):
                         ["tar", "--zstd", "-tf", str(release / f"{name}-{version}-linux-x86_64.tar.zst")], text=True)
                     self.assertNotIn("unrelated-build-file", listing)
                     if project != "remya-core":
-                        changed = core / "packages/remya_ui/changed.dart"
+                        changed = core / "packages/remya_file_icons/changed.dart"
                         changed.write_text(project)
                         with patch.object(publish_release, "installed_bundle", return_value=installed):
                             with self.assertRaisesRegex(RuntimeError, "Core packages changed"):
@@ -312,6 +308,20 @@ class ReleaseSkillTest(unittest.TestCase):
                     self.assertEqual(run.call_count, 1)
                 command = next(line for line in output.getvalue().splitlines() if "gh release create" in line)
                 self.assertEqual("--prerelease" in command.split(), prerelease)
+
+    def test_capture_dev_waiver(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            root = self.make_checkout(workspace, "remya-screen-capture")
+            plan = workspace / "plan.json"
+            plan.write_text(json.dumps([dict(checkout=root.name, version="0.6.0-dev.20261214.0",
+                                             skip_readme=True, skip_benchmark=True)]))
+            entries = batch_release.load_plan(plan)
+            with (patch.object(batch_release, "load_plan", return_value=entries),
+                  patch.object(sys, "argv", ["batch_release.py", "check", str(plan)]),
+                  patch.object(batch_release.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run):
+                self.assertEqual(batch_release.main(), 0)
+                self.assertIn("--skip-benchmark", run.call_args.args[0])
 
     def test_batch_orders_core_first_and_stops_on_failure(self):
         with tempfile.TemporaryDirectory() as temporary:

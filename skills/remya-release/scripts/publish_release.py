@@ -19,7 +19,7 @@ from release_checks import (
 )
 
 
-def verify_prepared_state(root: Path, version: str) -> tuple[Path, dict]:
+def verify_prepared_state(root: Path, version: str, *, skip_benchmark: bool = False) -> tuple[Path, dict]:
     if not VERSION.fullmatch(version) or set(read_current_versions(root)) != {version}:
         raise RuntimeError(f"Version files do not match release {version!r}")
 
@@ -75,7 +75,8 @@ def verify_prepared_state(root: Path, version: str) -> tuple[Path, dict]:
     for bundle in (release_bundle(root), installed_bundle(app_id(root))):
         if bundle_sha256(bundle, app_id(root)) != manifest["bundle_sha256"]:
             raise RuntimeError(f"Bundle changed after preparation: {bundle}")
-    verify_benchmark(root, version, manifest["bundle_sha256"])
+    if not skip_benchmark:
+        verify_benchmark(root, version, manifest["bundle_sha256"])
     return archive, manifest
 
 
@@ -142,6 +143,7 @@ def main() -> int:
     parser.add_argument("--nix-asset", type=Path, help="Verified Nix flake archive for this release")
     parser.add_argument("--dry-run", action="store_true", help="Check prepared artifacts and print commands")
     parser.add_argument("--skip-readme", action="store_true", help="Use only when the user has waived the README workflow")
+    parser.add_argument("--skip-benchmark", action="store_true", help="Only for a user-approved benchmark waiver")
     parser.add_argument("--aur-maintainer", help="Also publish the release's AUR packages as this expected maintainer")
     parser.add_argument("--create-aur-package", action="append", default=[], metavar="PACKAGE")
     parser.add_argument("--allow-aur-downgrade", action="append", default=[], metavar="PACKAGE")
@@ -152,7 +154,7 @@ def main() -> int:
         parser.error("AUR overrides require --aur-maintainer")
 
     root = repo_root()
-    archive, manifest = verify_prepared_state(root, args.version)
+    archive, manifest = verify_prepared_state(root, args.version, skip_benchmark=args.skip_benchmark)
     if set(args.create_aur_package + args.allow_aur_downgrade) - set(manifest.get("aur_packages", [])):
         parser.error("AUR overrides must name a package in this release")
     if not args.dry_run and not args.skip_readme and not manifest.get("readme_refreshed"):

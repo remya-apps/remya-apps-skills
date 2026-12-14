@@ -90,7 +90,7 @@ def github_repo(root: Path) -> str:
 
 def sibling_core_sha256(root: Path) -> str:
     sibling = root.parent / "remya-core"
-    packages = ("packages/remya_client", "packages/remya_ui")
+    packages = ("packages/remya_client", "packages/remya_ui", "packages/remya_file_icons")
     if not all((sibling / package / "pubspec.yaml").is_file() for package in packages):
         raise RuntimeError("Check out the matching Remya Core repository beside the application")
     return source_sha256(sibling, *packages)

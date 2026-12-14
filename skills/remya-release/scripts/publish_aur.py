@@ -36,7 +36,7 @@ def verify_core_tag(root: Path, core_version: str) -> None:
     if git(core, "status", "--porcelain"):
         raise RuntimeError("The sibling Core checkout must be clean before AUR publication")
     subprocess.run(
-        ["git", "diff", "--exit-code", commit, "--", "packages/remya_client", "packages/remya_ui"],
+        ["git", "diff", "--exit-code", commit, "--", "packages/remya_client", "packages/remya_ui", "packages/remya_file_icons"],
         cwd=core, check=True,
     )
 

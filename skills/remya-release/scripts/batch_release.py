@@ -20,8 +20,8 @@ def load_plan(path: Path) -> dict:
         raise ValueError("The plan must be a nonempty JSON array")
     plan = {}
     for entry in entries:
-        if not isinstance(entry, dict) or set(entry) - {"checkout", "version", "notes", "nix_asset", "skip_readme"}:
-            raise ValueError("Each release needs checkout and version, with optional notes, nix_asset and skip_readme")
+        if not isinstance(entry, dict) or set(entry) - {"checkout", "version", "notes", "nix_asset", "skip_readme", "skip_benchmark"}:
+            raise ValueError("Each release needs checkout and version, with optional notes, nix_asset, skip_readme and skip_benchmark")
         if not isinstance(entry.get("checkout"), str) or not isinstance(entry.get("version"), str):
             raise ValueError("checkout and version must be strings")
         root = (path.parent / entry["checkout"]).resolve(strict=True)
@@ -29,10 +29,11 @@ def load_plan(path: Path) -> dict:
             raise ValueError(f"Expected a checkout root: {root}")
         app = app_id(root)
         version = entry["version"]
-        if app in plan or not VERSION.fullmatch(version) or (app == "remya_screen_capture" and is_dev_version(version)):
+        if app in plan or not VERSION.fullmatch(version):
             raise ValueError(f"Duplicate application or unsupported release version: {app} {version}")
-        if not isinstance(entry.get("skip_readme", False), bool):
-            raise ValueError("skip_readme must be a boolean")
+        for flag in ("skip_readme", "skip_benchmark"):
+            if not isinstance(entry.get(flag, False), bool):
+                raise ValueError(f"{flag} must be a boolean")
         for field in ("notes", "nix_asset"):
             if field in entry and not isinstance(entry[field], str):
                 raise ValueError(f"{field} must be a path")
@@ -110,7 +111,7 @@ def main() -> int:
         if args.phase in {"prepare", "benchmark", "refresh-readme"}:
             script = "prepare_release.py"
             if args.phase == "benchmark":
-                if not has_benchmark(root):
+                if entry.get("skip_benchmark") or not has_benchmark(root):
                     continue
                 command.append("--benchmark")
             elif args.phase == "refresh-readme":
@@ -124,6 +125,8 @@ def main() -> int:
             command.append("--dry-run" if args.phase == "check" else "--confirm-user-approved")
             if entry.get("skip_readme"):
                 command.append("--skip-readme")
+            if entry.get("skip_benchmark"):
+                command.append("--skip-benchmark")
             if "notes" in entry:
                 notes = (plan_path.parent / entry["notes"]).resolve(strict=True)
                 if not notes.is_file():

@@ -43,7 +43,7 @@ def run(cmd: list[str], *, cwd: Path, check: bool = True, capture: bool = False)
 
 def pubspec_paths(root: Path) -> tuple[str, ...]:
     if app_id(root) == "remya_core":
-        return ("packages/remya_client/pubspec.yaml", "packages/remya_ui/pubspec.yaml")
+        return ("packages/remya_client/pubspec.yaml", "packages/remya_ui/pubspec.yaml", "packages/remya_file_icons/pubspec.yaml")
     return ("pubspec.yaml",)
 
 
@@ -167,7 +167,7 @@ def update_screen_capture_notices(root: Path, old_lock: bytes, old_version: str,
 def fetch_dart_dependencies(root: Path, *, locked: bool = False) -> None:
     suffix = ["--enforce-lockfile"] if locked else []
     if app_id(root) == "remya_core":
-        for relative, command in (("packages/remya_client", "dart"), ("packages/remya_ui", "flutter"), ("tool", "dart")):
+        for relative, command in (("packages/remya_client", "dart"), ("packages/remya_ui", "flutter"), ("packages/remya_file_icons", "flutter"), ("tool", "dart")):
             run(["fvm", command, "pub", "get", *suffix], cwd=root / relative)
     else:
         run(["fvm", "flutter", "pub", "get", *suffix], cwd=root)
@@ -178,8 +178,9 @@ def run_validation(root: Path, *, skip_desktop_smoke: bool) -> None:
     core = app_id(root) == "remya_core"
     if core:
         run(["fvm", "dart", "format", "--output=none", "--set-exit-if-changed", "packages", "tool"], cwd=root)
-        for relative, command in (("packages/remya_client", "dart"), ("packages/remya_ui", "flutter"), ("tool", "dart")):
+        for relative, command in (("packages/remya_client", "dart"), ("packages/remya_ui", "flutter"), ("packages/remya_file_icons", "flutter"), ("tool", "dart")):
             run(["fvm", command, "analyze"], cwd=root / relative)
+        run(["fvm", "flutter", "test"], cwd=root / "packages/remya_file_icons")
     else:
         run(["fvm", "dart", "format", "--output=none", "--set-exit-if-changed", "lib", "test"], cwd=root)
         run(["fvm", "flutter", "analyze"], cwd=root)
@@ -551,8 +552,6 @@ def main() -> int:
             raise RuntimeError(f"Version files differ: {versions}")
     else:
         version = resolve_target_version(root, args.version, bump=args.bump, allow_stable=args.allow_stable)
-    if app_id(root) == "remya_screen_capture" and is_dev_version(version):
-        raise ValueError("The release skill has no Screen Capture -git recipe")
     if not VERSION.fullmatch(version):
         raise ValueError(f"Invalid release version: {version!r}")
     if args.version and args.version != version:
