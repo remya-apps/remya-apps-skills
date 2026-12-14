@@ -15,7 +15,7 @@ from publish_aur import prepare_packages, publish_packages, verify_core_tag
 from release_checks import (
     VERSION, app_id, aur_package_names, bundle_sha256, git, github_repo, is_dev_version,
     installed_bundle, network, release_bundle, remote_ref, repo_root, sha256_file, sibling_core_sha256,
-    skill_sha256, source_sha256,
+    skill_sha256, source_sha256, verify_benchmark,
 )
 
 
@@ -75,6 +75,7 @@ def verify_prepared_state(root: Path, version: str) -> tuple[Path, dict]:
     for bundle in (release_bundle(root), installed_bundle(app_id(root))):
         if bundle_sha256(bundle, app_id(root)) != manifest["bundle_sha256"]:
             raise RuntimeError(f"Bundle changed after preparation: {bundle}")
+    verify_benchmark(root, version, manifest["bundle_sha256"])
     return archive, manifest
 
 

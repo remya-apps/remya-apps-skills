@@ -8,7 +8,7 @@ import sys
 import time
 
 sys.dont_write_bytecode = True
-from release_checks import VERSION, app_id, aur_package_names, git, github_repo, is_dev_version, network
+from release_checks import VERSION, app_id, aur_package_names, git, github_repo, has_benchmark, is_dev_version, network
 
 SCRIPTS = Path(__file__).resolve().parent
 ORDER = ("remya_core", "remya_settings", "remya_bar", "remya_launcher", "remya_screen_capture")
@@ -69,7 +69,7 @@ def watch_ci(root: Path) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "refresh-readme", "check", "publish", "ci"))
+    parser.add_argument("phase", choices=("prepare", "benchmark", "refresh-readme", "check", "publish", "ci"))
     parser.add_argument("plan", type=Path, help="JSON file containing candidate worktrees and versions")
     parser.add_argument("--only", action="append", choices=[app.replace("_", "-") for app in ORDER],
                         help="Run only the named application(s) from the plan")
@@ -107,9 +107,13 @@ def main() -> int:
             commands.append((app.replace("_", "-"), root, []))
             continue
         command = ["--version", version]
-        if args.phase in {"prepare", "refresh-readme"}:
+        if args.phase in {"prepare", "benchmark", "refresh-readme"}:
             script = "prepare_release.py"
-            if args.phase == "refresh-readme":
+            if args.phase == "benchmark":
+                if not has_benchmark(root):
+                    continue
+                command.append("--benchmark")
+            elif args.phase == "refresh-readme":
                 if entry.get("skip_readme"):
                     continue
                 command.append("--refresh-readme")

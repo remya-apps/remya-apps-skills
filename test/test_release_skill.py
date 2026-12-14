@@ -222,6 +222,8 @@ class ReleaseSkillTest(unittest.TestCase):
                         shutil.copytree(release_bundle(root), installed)
                     with patch.object(publish_release, "installed_bundle", return_value=installed):
                         publish_release.verify_prepared_state(root, version)
+                    if project == "remya-bar":
+                        self.check_benchmark_gate(root, version, installed)
                     if project == "remya-core":
                         # Exercise both reusing the archive and replacing a populated AUR staging tree.
                         with patch.object(prepare_release, "installed_bundle", return_value=installed):
@@ -247,6 +249,30 @@ class ReleaseSkillTest(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, "Core packages changed"):
                             prepare_release.refresh_readme(root, version)
                         changed.unlink()
+
+    def check_benchmark_gate(self, root, version, installed):
+        (root / "benchmark").mkdir()
+        (root / "README.md").write_text("# Bar\n\n## ⌨️ Development\n\nBuild.\n")
+        script = ("import json, pathlib, sys\npath = pathlib.Path(sys.argv[2])\n"
+                  "path.parent.mkdir(parents=True, exist_ok=True)\n"
+                  "path.write_text(json.dumps(dict(version='0.2.0', summary='Uses {0} MiB.', passed={1})))\n"
+                  "sys.exit({2})\n")
+        with (patch.object(prepare_release, "installed_bundle", return_value=installed),
+              patch.object(publish_release, "installed_bundle", return_value=installed)):
+            (root / "benchmark/run.py").write_text(script.format(900, False, 1))
+            for step in (prepare_release.refresh_readme, prepare_release.run_benchmark):
+                with self.assertRaisesRegex(RuntimeError, "benchmark"):
+                    step(root, version)
+            self.assertNotIn("Performance", (root / "README.md").read_text())
+            for value in (200, 210):
+                (root / "benchmark/run.py").write_text(script.format(value, True, 0))
+                prepare_release.run_benchmark(root, version)
+            self.assertEqual((root / "README.md").read_text(),
+                             "# Bar\n\n## ⚡ Performance\n\n**v0.2.0**: Uses 210 MiB.\n\n"
+                             "## ⌨️ Development\n\nBuild.\n")
+            publish_release.verify_prepared_state(root, version)
+            with self.assertRaisesRegex(RuntimeError, "benchmark phase"):
+                publish_release.verify_benchmark(root, version, "another bundle")
 
     def test_aur_package_names_by_release_channel(self):
         self.assertTrue(is_dev_version("0.1.0-dev.20261109.0"))

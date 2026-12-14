@@ -6,7 +6,8 @@ third-party Rust notices, runs the validation suite, builds the release bundle,
 installs it on the workstation via tool/install.py, and stages the GitHub
 Release archive + AUR PKGBUILD/.SRCINFO under build/release/<version>/.
 
-After candidate approval, --refresh-readme repackages the same bundle.
+--benchmark then measures the installed candidate, and after candidate approval
+--refresh-readme repackages the same bundle.
 Does NOT commit, tag, push, or publish.
 """
 from __future__ import annotations
@@ -27,9 +28,9 @@ import tomllib
 
 sys.dont_write_bytecode = True
 from release_checks import (
-    VERSION, app_id, aur_package_names, bundle_sha256, git, installed_bundle,
+    VERSION, app_id, aur_package_names, benchmark_result, bundle_sha256, git, has_benchmark, installed_bundle,
     is_dev_version, release_bundle, remote_ref, repo_root, sha256_file, sibling_core_sha256,
-    skill_sha256, source_sha256,
+    skill_sha256, source_sha256, verify_benchmark,
 )
 
 DEV_VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)-dev\.(\d{8})\.(\d+)$")
@@ -444,16 +445,16 @@ def write_release_artifacts(root: Path, version: str, manifest: dict, release_di
 
 
 def candidate_source_sha256(root: Path) -> str:
-    return source_sha256(root, ":(exclude,top)README.md", ":(exclude,glob)docs/README.*.md")
+    return source_sha256(root, ":(exclude,top)README.md", ":(exclude,glob)docs/README.*.md", ":(exclude,top)benchmark")
 
 
-def refresh_readme(root: Path, version: str) -> Path:
+def load_candidate(root: Path, version: str) -> tuple[Path, dict]:
     release_dir = root / "build/release" / version
     manifest = json.loads((release_dir / "manifest.json").read_text())
     if (manifest["app_id"], manifest["version"]) != (app_id(root), version):
         raise RuntimeError("Candidate manifest does not match this project and version")
     if manifest.get("candidate_source_sha256") != candidate_source_sha256(root):
-        raise RuntimeError("Candidate sources changed beyond README files. Prepare and review a new candidate.")
+        raise RuntimeError("Candidate sources changed beyond README and benchmark files. Prepare and review a new candidate.")
     if manifest.get("skill_sha256") != skill_sha256():
         raise RuntimeError("The release skill changed. Prepare and review a new candidate.")
     if app_id(root) != "remya_core" and manifest.get("core_packages_sha256") != sibling_core_sha256(root):
@@ -464,14 +465,53 @@ def refresh_readme(root: Path, version: str) -> Path:
     archive = release_dir / f"{app_id(root)}-{version}-linux-x86_64.tar.zst"
     if sha256_file(archive) != manifest["archive_sha256"]:
         raise RuntimeError("Candidate archive changed after preparation")
+    return release_dir, manifest
+
+
+def write_performance_section(readme: Path, version: str, summary: str) -> None:
+    """Replaces the README's Performance section, or adds it before Development."""
+    heading, following = "## ⚡ Performance\n", "## ⌨️ Development\n"
+    text = readme.read_text()
+    if text.count(following) != 1:
+        raise RuntimeError(f"{readme} needs one '{following.strip()}' heading")
+    before, after = text.split(following)
+    before = before.split(heading)[0]
+    readme.write_text(f"{before}{heading}\n**v{version}**: {summary}\n\n{following}{after}")
+
+
+def run_benchmark(root: Path, version: str) -> Path:
+    if not has_benchmark(root):
+        raise RuntimeError("This application has no benchmark/run.py")
+    _, manifest = load_candidate(root, version)
+    path = benchmark_result(root, version)
+    path.unlink(missing_ok=True)
+    status = run([sys.executable, "benchmark/run.py", "--output", str(path)], cwd=root, check=False).returncode
+    if not path.is_file():
+        raise RuntimeError("The benchmark did not produce a result")
+    result = {**json.loads(path.read_text()), "bundle_sha256": manifest["bundle_sha256"]}
+    path.write_text(json.dumps(result, indent=2) + "\n")
+    if status or result["version"] != version:
+        raise RuntimeError(f"The candidate failed its benchmark. Review {path}")
+    write_performance_section(root / "README.md", version, result["summary"])
+    return restage(root, version)
+
+
+def refresh_readme(root: Path, version: str) -> Path:
+    return restage(root, version, readme_refreshed=True)
+
+
+def restage(root: Path, version: str, **changes: bool) -> Path:
+    """Records the updated README and benchmark files, repackaging the candidate if needed."""
+    release_dir, manifest = load_candidate(root, version)
+    verify_benchmark(root, version, manifest["bundle_sha256"])
     updated_hash = source_sha256(root)
+    manifest.update(changes)
     if updated_hash == manifest["source_sha256"]:
-        manifest["readme_refreshed"] = True
         with tempfile.NamedTemporaryFile(mode="w", dir=release_dir, delete=False) as handle:
             handle.write(json.dumps(manifest, indent=2) + "\n")
         Path(handle.name).replace(release_dir / "manifest.json")
         return release_dir
-    manifest.update(source_sha256=updated_hash, readme_refreshed=True)
+    manifest.update(source_sha256=updated_hash)
     return stage_release_artifacts(root, version, manifest)
 
 
@@ -486,6 +526,8 @@ def main() -> int:
         action="store_true",
         help="Restage the approved bundle with the updated README, without building or installing",
     )
+    parser.add_argument("--benchmark", action="store_true",
+                        help="Measure the installed candidate and record the result in benchmark/results and the README")
     parser.add_argument("--skip-checks", action="store_true", help="Skip format/analyze/test validation suite")
     parser.add_argument("--skip-desktop-smoke", action="store_true", help="Skip the Bar desktop validation")
     parser.add_argument("--ci", action="store_true", help="Validate and package a committed build without installing")
@@ -494,12 +536,15 @@ def main() -> int:
     root = repo_root()
     if not shutil.which("makepkg"):
         raise RuntimeError("makepkg is required to stage AUR metadata")
-    if args.refresh_readme and not args.version:
-        parser.error("--refresh-readme requires --version")
+    if args.refresh_readme and args.benchmark:
+        parser.error("--benchmark and --refresh-readme are separate steps")
+    existing = args.refresh_readme or args.benchmark
+    if existing and not args.version:
+        parser.error("--benchmark and --refresh-readme require --version")
 
-    if args.ci and (args.refresh_readme or args.skip_checks):
-        parser.error("--ci cannot be combined with --refresh-readme or --skip-checks")
-    if args.skip_version_sync or args.refresh_readme or args.ci:
+    if args.ci and (existing or args.skip_checks):
+        parser.error("--ci cannot be combined with --benchmark, --refresh-readme or --skip-checks")
+    if args.skip_version_sync or existing or args.ci:
         versions = read_current_versions(root)
         version = versions[0]
         if set(versions) != {version}:
@@ -516,6 +561,9 @@ def main() -> int:
         root, "origin", f"refs/tags/v{version}"
     )):
         raise RuntimeError(f"Release tag v{version} already exists")
+    if args.benchmark:
+        print(f"Benchmark passed. Result and README staged in {run_benchmark(root, version)}")
+        return 0
     if args.refresh_readme:
         readmes = ["README.md", ":(glob)docs/README.*.md"]
         run(["git", "diff", "--check", "HEAD", "--", *readmes], cwd=root)
@@ -581,6 +629,8 @@ def main() -> int:
         print(f"  - {release_dir / 'aur' / aur_pkg / 'PKGBUILD'}")
         print(f"  - {release_dir / 'aur' / aur_pkg / '.SRCINFO'}")
     print("============================================================")
+    if has_benchmark(root):
+        print("NEXT: Run the benchmark phase before presenting the candidate.")
     print("STOP HERE: Present the installed candidate for approval.")
     return 0
 

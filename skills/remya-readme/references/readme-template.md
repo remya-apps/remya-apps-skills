@@ -148,6 +148,12 @@ Configuration, or the app's help). Every image is a showcase SVG.
 
 {{What the settings cover, and that changes apply immediately where true.}}
 
+## ⚡ Performance
+
+<!-- Only for apps with benchmark/run.py. The release's benchmark phase writes this sentence. -->
+
+**v{{version}}**: {{benchmark summary}}
+
 ## ⌨️ Development
 
 ### Tech Stack & Architecture

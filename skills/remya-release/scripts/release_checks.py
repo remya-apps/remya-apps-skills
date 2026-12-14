@@ -1,5 +1,6 @@
 """Read-only checks shared by the preparation and publication commands."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -97,6 +98,24 @@ def sibling_core_sha256(root: Path) -> str:
 
 def release_bundle(root: Path) -> Path:
     return root / ("target/release" if app_id(root) == "remya_core" else "build/linux/x64/release/bundle")
+
+
+def has_benchmark(root: Path) -> bool:
+    return (root / "benchmark/run.py").is_file()
+
+
+def benchmark_result(root: Path, version: str) -> Path:
+    return root / f"benchmark/results/{version}.json"
+
+
+def verify_benchmark(root: Path, version: str, bundle_hash: str) -> None:
+    """Requires a passing benchmark of exactly this candidate's bundle."""
+    if not has_benchmark(root):
+        return
+    path = benchmark_result(root, version)
+    result = json.loads(path.read_text()) if path.is_file() else {}
+    if result.get("passed") is not True or result.get("bundle_sha256") != bundle_hash:
+        raise RuntimeError(f"Run the benchmark phase for this candidate; it needs a passing {path}")
 
 
 def sha256_file(path: Path) -> str:
